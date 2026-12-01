@@ -18,6 +18,10 @@ requires-python = ">=3.10"
 readme = "README.md"
 license = {text = "MIT"}
 
+[project.optional-dependencies]
+# Simulation mode with pictures rendered by Isaac Sim (isaac_camera_url). Not needed otherwise.
+isaac = ["pyzmq>=25"]
+
 [project.urls]
 homepage = "https://github.com/AD-SDL/camera_module"
 
@@ -42,6 +46,16 @@ paths = [".env.example"]
 
 [tool.pdm]
 distribution = true
+
+[tool.pdm.build]
+# Listed explicitly: with a package in src/, pdm-backend would otherwise pack only the
+# package and leave out the top-level modules, including the node itself.
+package-dir = "src"
+includes = [
+    "src/camera_rest_node.py",
+    "src/camera_interface.py",
+    "src/camera_simulation",
+]
 
 [build-system]
 requires = ["pdm-backend"]
