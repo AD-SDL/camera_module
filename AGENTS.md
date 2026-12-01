@@ -12,9 +12,14 @@ This file provides guidance to AI coding agents. Note that AGENTS.md and CLAUDE.
 src/
   camera_rest_node.py   # CameraNode (RestNode subclass) — MADSci integration, actions, state/startup handlers
   camera_interface.py   # CameraInterface — pure OpenCV/pyzbar logic, no MADSci dependency
+  camera_simulation/    # Simulated cameras for simulation mode (CameraInterface subclasses)
+    common.py           #   require_loopback, check_focus_arguments, SimulatedCamera base class
+    static_camera.py    #   StaticImageCamera: bundled sim_test_image.jpg or a configured file
+    isaac_camera.py     #   IsaacCamera: ZMQ client for PRISM's Isaac Sim camera handler
+    sim_test_image.jpg  #   regenerate with scripts/make_sim_test_image.py
 ```
 
-All source files are directly in `src/` (flat layout, not a package). The entry point is `python -m camera_rest_node`.
+The two node modules sit directly in `src/`; `camera_simulation` is the only package. `[tool.pdm.build]` in `pyproject.toml` lists all three, because with a package present pdm-backend would otherwise leave the top-level modules out of the wheel. The entry point is `python -m camera_rest_node`.
 
 ## Key Architecture Points
 
@@ -24,6 +29,15 @@ All source files are directly in `src/` (flat layout, not a package). The entry 
 - **Focus control**: `_adjust_focus_settings_unlocked` must only be called while `camera_lock` is held. After a focus change it discards 30 frames to stabilize; otherwise 5 frames for startup.
 - **`camera_address`**: Accepts `int` (device index, Windows) or `str` (device path, Linux/Mac, e.g. `/dev/video0`). A field validator on `CameraNodeConfig` coerces numeric strings to int.
 
+### Simulation mode (off by default)
+
+- `simulation: true` (`NODE_SIMULATION`) makes `startup_handler` build a simulated camera instead of a `CameraInterface`: an `IsaacCamera` when `isaac_camera_url` is set, otherwise a `StaticImageCamera` (`simulation_image`, or the bundled image). No camera device is ever opened; `SimulatedCamera._open_camera` raises.
+- The simulated cameras subclass `CameraInterface`, so `read_barcode` and both actions run the real code. Keep action names, arguments and return types identical to the real node so workflows do not change.
+- `CameraNodeConfig` refuses contradictions when it loads (simulation settings without `simulation`, an image together with an Isaac URL, an identity without a URL, a missing image, a non-loopback URL).
+- The Isaac link speaks PRISM's protocol: DEALER identity `env_0.<node_name>` (or `isaac_camera_identity`), `get_status` and `take_picture`, `_req_id` echoed by the ROUTER and checked so late replies are dropped. The reply carries a path on Isaac's disk, so the node must run on the Isaac host. pyzmq comes from the `[isaac]` extra.
+- `shutdown_handler` closes the Isaac link so a reset can reconnect under the same identity (the ROUTER refuses a duplicate identity).
+- Without a resource manager, MADSci 0.8.0 fails a second `init_template` for the same name in one process ("'Slot' object has no attribute 'version'"), so a reset in local-only mode logs that error. The node tests reset `ResourceClient.local_templates` for this reason.
+
 ## Development Commands
 
 Uses `just` + `pdm` (with `uv` as backend). Devbox provides a reproducible shell (Python 3.12, pdm, uv, ruff, just).
@@ -32,7 +46,7 @@ Uses `just` + `pdm` (with `uv` as backend). Devbox provides a reproducible shell
 just init      # pdm install -G:all + pre-commit install
 just checks    # ruff lint + format via pre-commit (runs twice to verify fixes applied)
 just dcb       # docker compose build
-just test      # pytest (no automated tests currently — only a notebook in tests/)
+just test      # pytest: simulation tests that need no camera, manager or network (tests/test_node.ipynb is a manual notebook for real hardware)
 ```
 
 Direct run (after `pip install .` or `just init`):
