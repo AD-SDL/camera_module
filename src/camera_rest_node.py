@@ -14,7 +14,7 @@ from madsci.node_module.rest_node_module import RestNode
 from pydantic import Field, field_validator, model_validator
 
 from camera_interface import CameraInterface
-from camera_simulation import IsaacCamera, StaticImageCamera, require_loopback
+from camera_simulation import StaticImageCamera
 
 
 class CameraNodeConfig(RestNodeConfig):
@@ -27,24 +27,11 @@ class CameraNodeConfig(RestNodeConfig):
 
     simulation: bool = Field(
         default=False,
-        description="Run with no camera device. take_picture returns the Isaac Sim render when isaac_camera_url is set, otherwise the simulation_image file, otherwise a bundled test image. camera_address is ignored.",
+        description="Run with no camera device. take_picture returns the simulation_image file, otherwise a bundled test image. camera_address is ignored.",
     )
     simulation_image: Optional[Path] = Field(
         default=None,
-        description="Simulation only. Image file that take_picture returns, read again for each picture. Default: the bundled test image. Cannot be combined with isaac_camera_url.",
-    )
-    isaac_camera_url: Optional[str] = Field(
-        default=None,
-        description="Simulation only, off by default. ZMQ address of the Isaac Sim camera handler (PRISM) on this machine, for example tcp://127.0.0.1:5555. Only loopback addresses are accepted, and the node must run on the same host as Isaac Sim. Needs pyzmq (the [isaac] extra).",
-    )
-    isaac_camera_identity: Optional[str] = Field(
-        default=None,
-        description="ZMQ identity of this camera in the Isaac scene. Default: env_0.<node_name>.",
-    )
-    isaac_camera_timeout_s: float = Field(
-        default=30.0,
-        gt=0,
-        description="Longest wait for an Isaac Sim picture, in seconds.",
+        description="Simulation only. Image file that take_picture returns, read again for each picture. Default: the bundled test image.",
     )
 
     @field_validator("camera_address", mode="after")
@@ -56,52 +43,16 @@ class CameraNodeConfig(RestNodeConfig):
         except (ValueError, TypeError):
             return v
 
-    @field_validator("isaac_camera_url", "isaac_camera_identity", mode="before")
-    @classmethod
-    def empty_string_is_unset(cls, v: Any) -> Any:
-        """Treat an empty value (for example an empty environment variable) as not set."""
-        if isinstance(v, str) and not v.strip():
-            return None
-        return v
-
-    @field_validator("isaac_camera_url", mode="after")
-    @classmethod
-    def isaac_camera_url_is_loopback(cls, v: Optional[str]) -> Optional[str]:
-        """Refuse an Isaac camera address that is not on this machine."""
-        if v is not None:
-            require_loopback(v)
-        return v
-
     @model_validator(mode="after")
     def simulation_settings_are_consistent(self) -> "CameraNodeConfig":
         """Refuse simulation settings that contradict each other, so a mistake stops the node at startup."""
-        if not self.simulation:
-            stray = [
-                name
-                for name in (
-                    "simulation_image",
-                    "isaac_camera_url",
-                    "isaac_camera_identity",
-                )
-                if getattr(self, name) is not None
-            ]
-            if stray:
-                raise ValueError(
-                    f"{', '.join(stray)} only work in simulation mode. Set simulation: true (NODE_SIMULATION=true) or remove them."
-                )
+        if self.simulation_image is None:
             return self
-        if self.simulation_image is not None and self.isaac_camera_url is not None:
+        if not self.simulation:
             raise ValueError(
-                "Set either simulation_image or isaac_camera_url, not both. With isaac_camera_url, pictures come from Isaac Sim, and falling back to a static image would hide a broken link."
+                "simulation_image only works in simulation mode. Set simulation: true (NODE_SIMULATION=true) or remove it."
             )
-        if self.isaac_camera_identity is not None and self.isaac_camera_url is None:
-            raise ValueError(
-                "isaac_camera_identity is set but isaac_camera_url is not. Set isaac_camera_url too, or remove isaac_camera_identity."
-            )
-        if (
-            self.simulation_image is not None
-            and not self.simulation_image.expanduser().is_file()
-        ):
+        if not self.simulation_image.expanduser().is_file():
             raise ValueError(
                 f"simulation_image {self.simulation_image} does not exist or is not a file."
             )
@@ -170,40 +121,18 @@ class CameraNode(RestNode):
     def _start_simulated_camera(self) -> None:
         """Set up the simulated camera. No camera device is opened.
 
-        Raises if the simulation image cannot be read, pyzmq is missing for the Isaac link, or the Isaac camera
-        handler does not answer. As with a real camera that is unplugged at startup, the node then reports the
-        error, and a reset starts it again.
+        Raises if the simulation image cannot be read. As with a real camera that is unplugged at startup, the
+        node then reports the error, and a reset starts it again.
         """
-        self.shutdown_handler()  # close an old Isaac link before opening a new one
-        self.camera_interface = None
-        if self.config.isaac_camera_url is not None:
-            self.camera_interface = IsaacCamera(
-                url=self.config.isaac_camera_url,
-                identity=self.config.isaac_camera_identity
-                or f"env_0.{self.node_info.node_name}",
-                timeout_s=self.config.isaac_camera_timeout_s,
-            )
-        else:
-            self.camera_interface = StaticImageCamera(self.config.simulation_image)
+        self.camera_interface = StaticImageCamera(self.config.simulation_image)
         description = self.camera_interface.describe()
         self.logger.log_info(f"Simulation mode: pictures come from the {description}")
         if self.camera_interface.test_connection():
             self.logger.log("Camera node initialized in simulation mode!")
         else:
-            message = f"Simulation mode: the {description} does not answer."
-            if isinstance(self.camera_interface, IsaacCamera):
-                message += " Is Isaac Sim running with this camera?"
+            message = f"Simulation mode: the {description} cannot be read."
             self.logger.log_error(message)
             raise Exception(message)
-
-    def shutdown_handler(self) -> None:
-        """Close the Isaac Sim link, if there is one.
-
-        PRISM's ROUTER refuses a second connection with an identity it still holds, so the old link must be
-        closed before a reset opens a new one. A real camera is opened for each picture and needs nothing here.
-        """
-        if isinstance(self.camera_interface, IsaacCamera):
-            self.camera_interface.close()
 
     def state_handler(self) -> None:
         """Periodically called to update the current state of the node."""

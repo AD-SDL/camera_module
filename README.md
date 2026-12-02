@@ -58,34 +58,18 @@ The host, port, and all other settings can be set via environment variables or `
 
 Set `NODE_SIMULATION=true` (or `simulation: true` in `settings.yaml`) to run the node with no camera. The node never opens a camera device. `take_picture` and `read_barcode` keep their names, arguments and results, so workflows run unchanged, and each picture is a new JPEG in the temp directory, as with a real camera. Focus values the real camera refuses (outside 0 to 255 without autofocus) are refused here too; valid ones are ignored.
 
-Pictures come from one of three places:
+Pictures come from one of two places:
 
 | Settings | Picture |
 |---|---|
 | `NODE_SIMULATION=true` only | The bundled test image, a drawing of a 96-well plate (640x480) |
 | and `NODE_SIMULATION_IMAGE=/path/to/image.png` | That file, read again for each picture |
-| and `NODE_ISAAC_CAMERA_URL=tcp://127.0.0.1:5555` | A render of the station camera in Isaac Sim |
 
 ```bash
 NODE_SIMULATION=true NODE_NAME=camera_1 python -m camera_rest_node
 ```
 
-The node refuses inconsistent settings when it starts: a simulation setting without `NODE_SIMULATION=true`, `NODE_SIMULATION_IMAGE` together with `NODE_ISAAC_CAMERA_URL`, an Isaac identity without a URL, a missing image file, or an address that is not loopback.
-
-### Pictures from Isaac Sim
-
-The Isaac link is off by default. It talks to the camera handler of PRISM (`slcore/robots/camera/zmq_camera_server.py` on the rpl-sim branch) through PRISM's ZMQ ROUTER. The handler renders the camera, writes a JPEG on its local disk and replies with the path, so the node must run on the same host as Isaac Sim.
-
-```bash
-pip install '.[isaac]'   # adds pyzmq
-NODE_SIMULATION=true NODE_NAME=camera_1 NODE_ISAAC_CAMERA_URL=tcp://127.0.0.1:5555 python -m camera_rest_node
-```
-
-- Only loopback addresses are accepted (127.0.0.0/8, ::1 and localhost).
-- The node's ZMQ identity is `env_0.<node name>`, for example `env_0.camera_1`. Set `NODE_ISAAC_CAMERA_IDENTITY` if the scene uses another name. Do not run PRISM's own simulated camera node with the same identity at the same time: the ROUTER accepts one connection per identity.
-- `NODE_ISAAC_CAMERA_TIMEOUT_S` (default 30) bounds one picture. The handler is told to give up 2 s earlier, so its own error message reaches the node.
-- If Isaac Sim does not answer at startup, the node reports an error that names the camera. Reset the node once Isaac Sim is up.
-- In Docker, Isaac's image directory (`/tmp/simlab/images` by default) would have to be mounted at the same path. Running the node directly on the Isaac host is simpler.
+The node refuses inconsistent settings when it starts: `NODE_SIMULATION_IMAGE` without `NODE_SIMULATION=true`, or an image file that does not exist.
 
 ## Development
 

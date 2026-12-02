@@ -1,49 +1,13 @@
-"""Pieces shared by the simulated cameras: the loopback check, the focus check and the base class."""
+"""Pieces shared by the simulated cameras: the focus check and the base class."""
 
-import ipaddress
-import socket
 import tempfile
 from pathlib import Path
 from typing import Optional
-from urllib.parse import urlparse
 
 from camera_interface import CameraInterface
 
 BUNDLED_TEST_IMAGE = Path(__file__).resolve().parent / "sim_test_image.jpg"
-"""The picture simulation mode returns when neither ``simulation_image`` nor ``isaac_camera_url`` is set."""
-
-
-def require_loopback(url: str) -> str:
-    """Return ``url`` if it is ``tcp://<loopback address>:<port>``, else raise ValueError.
-
-    Accepts 127.0.0.0/8 and ::1 literals, and ``localhost`` only when every address it resolves to is loopback.
-    """
-    parsed = urlparse(str(url))
-    try:
-        port = parsed.port
-    except ValueError:
-        port = None
-    if parsed.scheme != "tcp" or not parsed.hostname or not port:
-        raise ValueError(
-            f"Isaac camera URL {url!r} refused: expected tcp://127.0.0.1:<port>"
-        )
-    host = parsed.hostname
-    try:
-        addresses = {ipaddress.ip_address(host)}
-    except ValueError:
-        if host != "localhost":
-            raise ValueError(
-                f"Isaac camera URL {url!r} refused: the host must be a loopback address"
-            ) from None
-        addresses = {
-            ipaddress.ip_address(info[4][0].split("%")[0])
-            for info in socket.getaddrinfo(host, port)
-        }
-    if not addresses or not all(address.is_loopback for address in addresses):
-        raise ValueError(
-            f"Isaac camera URL {url!r} refused: not loopback ({sorted(map(str, addresses))})"
-        )
-    return url
+"""The picture simulation mode returns when ``simulation_image`` is not set."""
 
 
 def check_focus_arguments(focus: Optional[int], autofocus: Optional[bool]) -> None:

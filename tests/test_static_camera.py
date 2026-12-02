@@ -1,4 +1,4 @@
-"""StaticImageCamera: the picture simulation mode returns when there is no Isaac link."""
+"""StaticImageCamera: the picture simulation mode returns."""
 
 import tempfile
 from pathlib import Path

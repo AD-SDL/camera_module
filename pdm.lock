@@ -2,10 +2,10 @@
 # It is not intended for manual editing.
 
 [metadata]
-groups = ["default", "dev", "isaac"]
+groups = ["default", "dev"]
 strategy = []
 lock_version = "4.5.0"
-content_hash = "sha256:55e22e61fe38a17920247abe2449f6fd6ed24933cc96d84b58ebb7ffc1c509c6"
+content_hash = "sha256:55afc6e94025b9fd89209c4232fa9c4e3c0d4678781658421249cc2b6ab49767"
 
 [[metadata.targets]]
 requires_python = ">=3.10"
